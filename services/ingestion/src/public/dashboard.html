@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SENTINEL — Transaction Anomaly Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #0B1220; --panel: #131C2E; --panel-2: #0F1727; --line: #223049;
+    --ink: #E6EDF7; --muted: #7C8AA3; --dim: #4E5D77;
+    --green: #3DDC97; --amber: #F5B14C; --red: #FF5C7A; --cyan: #57C7E8;
+    --green-bg: rgba(61,220,151,0.12); --amber-bg: rgba(245,177,76,0.14);
+    --red-bg: rgba(255,92,122,0.14); --cyan-bg: rgba(87,199,232,0.12);
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: var(--sans);
+    background-image: radial-gradient(circle at 20% -10%, rgba(87,199,232,0.06), transparent 40%);
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green);
+         box-shadow: 0 0 0 0 rgba(61,220,151,0.6); animation: pulse 1.8s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(61,220,151,0.55);}
+    70%{box-shadow:0 0 0 7px rgba(61,220,151,0);} 100%{box-shadow:0 0 0 0 rgba(61,220,151,0);} }
+  .brand { font-family: var(--mono); font-weight: 700; letter-spacing: 0.14em; font-size: 17px; }
+  .brand small { color: var(--muted); font-weight: 400; letter-spacing: 0.04em; margin-left: 8px; }
+  .status { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .demo-banner { display: none; background: var(--amber-bg); color: var(--amber);
+    border: 1px solid rgba(245,177,76,0.3); border-radius: 8px; padding: 8px 14px;
+    font-family: var(--mono); font-size: 12px; margin-bottom: 18px; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px; margin-bottom: 22px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .stat .label { font-size: 12px; color: var(--muted); margin-bottom: 8px; letter-spacing: 0.02em; }
+  .stat .val { font-family: var(--mono); font-size: 27px; font-weight: 500; }
+
+  .grid { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .card h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; margin: 0;
+    padding: 14px 18px; border-bottom: 1px solid var(--line); color: var(--ink);
+    display: flex; align-items: center; gap: 8px; }
+  .card h2 .count { margin-left: auto; font-family: var(--mono); color: var(--muted); font-weight: 400; }
+  .feed { max-height: 520px; overflow-y: auto; }
+
+  .row { display: flex; align-items: center; gap: 12px; padding: 11px 18px;
+    border-bottom: 1px solid var(--panel-2); font-family: var(--mono); font-size: 13px; }
+  .row:last-child { border-bottom: none; }
+  .row .t { color: var(--dim); width: 62px; flex-shrink: 0; }
+  .row .acc { color: var(--ink); }
+  .row .arrow { color: var(--dim); }
+  .row .dst { color: var(--muted); }
+  .row .amt { margin-left: auto; color: var(--ink); }
+  .pill { padding: 2px 9px; border-radius: 20px; font-size: 11px; font-weight: 500;
+    width: 62px; text-align: center; flex-shrink: 0; }
+  .p-clear { background: var(--green-bg); color: var(--green); }
+  .p-low   { background: var(--cyan-bg);  color: var(--cyan); }
+  .p-med   { background: var(--amber-bg); color: var(--amber); }
+  .p-high  { background: var(--red-bg);   color: var(--red); }
+  @keyframes flashin { from { background: var(--cyan-bg); } to { background: transparent; } }
+  .flash { animation: flashin 1.6s ease-out; }
+
+  .alert { padding: 12px 18px; border-bottom: 1px solid var(--panel-2); border-left: 3px solid var(--muted); }
+  .alert:last-child { border-bottom: none; }
+  .alert.high { border-left-color: var(--red); }
+  .alert.medium { border-left-color: var(--amber); }
+  .alert.low { border-left-color: var(--cyan); }
+  .alert .top { display: flex; align-items: center; gap: 10px; }
+  .alert .rule { font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; }
+  .alert.high .rule { color: var(--red); }
+  .alert.medium .rule { color: var(--amber); }
+  .alert.low .rule { color: var(--cyan); }
+  .alert .sev { margin-left: auto; font-family: var(--mono); font-size: 10px; color: var(--muted); }
+  .alert .meta { font-size: 12.5px; color: var(--muted); margin-top: 5px; }
+
+  .empty { padding: 40px 18px; text-align: center; color: var(--dim); font-size: 13px; }
+  .feed::-webkit-scrollbar { width: 8px; }
+  .feed::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="dot" id="dot"></span>
+    <span class="brand">SENTINEL<small>// transaction anomaly console</small></span>
+    <span class="status" id="status">connecting…</span>
+  </header>
+
+  <div class="demo-banner" id="demoBanner">
+    DEMO MODE — not connected to the backend. Showing sample data. Run <b>docker-compose up</b> and open this page from the ingestion service to see live data.
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Transaction stream <span class="count" id="txnCount">0</span></h2>
+      <div class="feed" id="txnFeed"></div>
+    </div>
+    <div class="card">
+      <h2>Active alerts <span class="count" id="alertCount">0</span></h2>
+      <div class="feed" id="alertFeed"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = ""; // same origin as the page
+const POLL_MS = 2000;
+let seenTxns = new Set();
+
+function fmtMoney(n) {
+  return "$" + Number(n).toLocaleString(undefined, { maximumFractionDigits: 0 });
+}
+function fmtTime(iso) {
+  const d = new Date(iso);
+  return d.toTimeString().slice(0, 8);
+}
+function riskClass(score) {
+  if (score >= 50) return { c: "p-high", label: "HIGH " + score };
+  if (score >= 30) return { c: "p-med", label: "MED " + score };
+  if (score > 0)   return { c: "p-low", label: "LOW " + score };
+  return { c: "p-clear", label: "CLEAR 0" };
+}
+
+function renderStats(s) {
+  const cards = [
+    { label: "Transactions", val: Number(s.total_transactions).toLocaleString(), color: "var(--ink)" },
+    { label: "Volume", val: fmtMoney(s.total_amount), color: "var(--ink)" },
+    { label: "Alerts", val: s.total_alerts, color: s.total_alerts > 0 ? "var(--amber)" : "var(--ink)" },
+    { label: "High severity", val: s.high_alerts, color: s.high_alerts > 0 ? "var(--red)" : "var(--ink)" },
+    { label: "Avg risk", val: s.avg_risk, color: "var(--ink)" },
+  ];
+  document.getElementById("stats").innerHTML = cards.map(c =>
+    `<div class="stat"><div class="label">${c.label}</div><div class="val" style="color:${c.color}">${c.val}</div></div>`
+  ).join("");
+}
+
+function renderTxns(rows) {
+  document.getElementById("txnCount").textContent = rows.length;
+  const feed = document.getElementById("txnFeed");
+  if (!rows.length) { feed.innerHTML = '<div class="empty">No transactions yet. Send one with cURL or Postman.</div>'; return; }
+  feed.innerHTML = rows.map(r => {
+    const rk = riskClass(Number(r.risk_score));
+    const isNew = !seenTxns.has(r.tracking_id);
+    return `<div class="row ${isNew ? "flash" : ""}">
+      <span class="t">${fmtTime(r.processed_at)}</span>
+      <span class="acc">${r.source_account}</span>
+      <span class="arrow">&rarr;</span>
+      <span class="dst">${r.destination_account}</span>
+      <span class="amt">${fmtMoney(r.amount)}</span>
+      <span class="pill ${rk.c}">${rk.label}</span>
+    </div>`;
+  }).join("");
+  rows.forEach(r => seenTxns.add(r.tracking_id));
+}
+
+function renderAlerts(rows) {
+  document.getElementById("alertCount").textContent = rows.length;
+  const feed = document.getElementById("alertFeed");
+  if (!rows.length) { feed.innerHTML = '<div class="empty">No alerts. Try the structuring test in the README.</div>'; return; }
+  feed.innerHTML = rows.map(a => `
+    <div class="alert ${a.severity.toLowerCase()}">
+      <div class="top">
+        <span class="rule">${a.rule_code}</span>
+        <span class="sev">${a.severity}</span>
+      </div>
+      <div class="meta">${a.source_account} &rarr; ${a.destination_account} · ${fmtMoney(a.amount)} · ${fmtTime(a.created_at)}</div>
+    </div>`).join("");
+}
+
+async function tick() {
+  try {
+    const [stats, txns, alerts] = await Promise.all([
+      fetch(API + "/api/v1/stats").then(r => r.json()),
+      fetch(API + "/api/v1/transactions?limit=25").then(r => r.json()),
+      fetch(API + "/api/v1/alerts?limit=20").then(r => r.json()),
+    ]);
+    renderStats(stats);
+    renderTxns(txns);
+    renderAlerts(alerts);
+    document.getElementById("status").textContent = "live · updated " + new Date().toLocaleTimeString();
+    document.getElementById("dot").style.background = "var(--green)";
+    document.getElementById("demoBanner").style.display = "none";
+  } catch (err) {
+    showDemo();
+  }
+}
+
+function showDemo() {
+  document.getElementById("dot").style.background = "var(--amber)";
+  document.getElementById("status").textContent = "demo mode · backend unreachable";
+  document.getElementById("demoBanner").style.display = "block";
+  const now = Date.now();
+  renderStats({ total_transactions: 1284, total_amount: 4130500, total_alerts: 37, high_alerts: 9, avg_risk: 18 });
+  renderTxns([
+    { tracking_id: "d1", source_account: "ACC-9999", destination_account: "ACC-3", amount: 9200, risk_score: 60, processed_at: new Date(now).toISOString() },
+    { tracking_id: "d2", source_account: "ACC-9999", destination_account: "ACC-2", amount: 9200, risk_score: 30, processed_at: new Date(now - 3000).toISOString() },
+    { tracking_id: "d3", source_account: "ACC-1001", destination_account: "RISK-0007", amount: 500, risk_score: 50, processed_at: new Date(now - 9000).toISOString() },
+    { tracking_id: "d4", source_account: "ACC-2048", destination_account: "ACC-7781", amount: 3420, risk_score: 0, processed_at: new Date(now - 15000).toISOString() },
+    { tracking_id: "d5", source_account: "ACC-5521", destination_account: "ACC-1180", amount: 7600, risk_score: 0, processed_at: new Date(now - 21000).toISOString() },
+  ]);
+  renderAlerts([
+    { rule_code: "STRUCTURING", severity: "HIGH", source_account: "ACC-9999", destination_account: "ACC-3", amount: 9200, created_at: new Date(now).toISOString() },
+    { rule_code: "WATCHLIST_HIT", severity: "HIGH", source_account: "ACC-1001", destination_account: "RISK-0007", amount: 500, created_at: new Date(now - 9000).toISOString() },
+    { rule_code: "FANOUT", severity: "MEDIUM", source_account: "ACC-2048", destination_account: "ACC-7781", amount: 3420, created_at: new Date(now - 30000).toISOString() },
+  ]);
+}
+
+tick();
+setInterval(tick, POLL_MS);
+</script>
+</body>
+</html>

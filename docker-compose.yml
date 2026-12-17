@@ -1,0 +1,116 @@
+services:
+  # ---------------------------------------------------------------------------
+  # Message broker. Transactions arrive at the gateway and are published here;
+  # the analysis engine consumes them. The management plugin gives you a UI at
+  # http://localhost:15672 (user: guest / pass: guest).
+  # ---------------------------------------------------------------------------
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: sim_rabbitmq
+    ports:
+      - "5672:5672"    # AMQP protocol (services connect here)
+      - "15672:15672"  # Management web UI
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [simnet]
+
+  # ---------------------------------------------------------------------------
+  # Redis: fast in-memory store. We use it to hold each account's recent
+  # activity (a rolling time window) plus a cached "risk watchlist" of accounts.
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: sim_redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [simnet]
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL: the durable store. Holds every transaction we saw plus any
+  # alerts the engine raised. init.sql runs automatically on first boot.
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: sim_postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: sim
+      POSTGRES_PASSWORD: simpass
+      POSTGRES_DB: ledger
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sim -d ledger"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [simnet]
+
+  # ---------------------------------------------------------------------------
+  # Ingestion Service (API Gateway). Accepts HTTP, validates, publishes to
+  # RabbitMQ. This is what you hit with cURL / Postman.
+  # ---------------------------------------------------------------------------
+  ingestion:
+    build: ./services/ingestion
+    container_name: sim_ingestion
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: 3000
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      EXCHANGE_NAME: transaction.incoming
+      DATABASE_URL: postgres://sim:simpass@postgres:5432/ledger
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks: [simnet]
+
+  # ---------------------------------------------------------------------------
+  # Analysis Engine (worker). Consumes the queue, runs detection rules against
+  # Redis-cached history, writes results + alerts to Postgres, logs JSON.
+  # ---------------------------------------------------------------------------
+  analysis-engine:
+    build: ./services/analysis-engine
+    container_name: sim_engine
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      EXCHANGE_NAME: transaction.incoming
+      QUEUE_NAME: transaction.analysis
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgres://sim:simpass@postgres:5432/ledger
+      # Detection tuning (see rules.ts)
+      REPORTING_THRESHOLD: "10000"
+      WINDOW_SECONDS: "3600"
+      STRUCTURING_MIN_COUNT: "3"
+      FANOUT_MIN_DESTINATIONS: "8"
+      VELOCITY_MAX_TXNS: "15"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks: [simnet]
+
+networks:
+  simnet:
+    driver: bridge
+
+volumes:
+  pgdata:
